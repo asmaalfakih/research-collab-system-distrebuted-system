@@ -1,0 +1,283 @@
+version: '3.8'
+
+services:
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./nginx/ssl:/etc/nginx/ssl
+    depends_on:
+      - app1
+      - app2
+      - app3
+    networks:
+      - research-network
+
+  app1:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: app_node_1
+    ports:
+      - "5001:5000"
+    environment:
+      - NODE_ID=1
+      - APP_ENV=production
+      - MONGO_URI=mongodb://mongo1:27017,mongo2:27018,mongo3:27019/research_db?replicaSet=rs0
+      - NEO4J_URI=bolt://neo4j1:7687
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - ../logs:/app/logs
+      - ../app:/app/app
+    depends_on:
+      - mongo1
+      - neo4j1
+      - redis
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.socket(); s.settimeout(1); result=s.connect_ex(('localhost', 5000)) if result==0 else 1; s.close(); exit(result)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - research-network
+
+
+  app2:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: app_node_2
+    ports:
+      - "5002:5000"
+    environment:
+      - NODE_ID=2
+      - APP_ENV=production
+      - MONGO_URI=mongodb://mongo1:27017,mongo2:27018,mongo3:27019/research_db?replicaSet=rs0
+      - NEO4J_URI=bolt://neo4j2:7687
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - ../logs:/app/logs
+      - ../app:/app/app
+    depends_on:
+      - mongo1
+      - neo4j2
+      - redis
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.socket(); s.settimeout(1); result=s.connect_ex(('localhost', 5000)) if result==0 else 1; s.close(); exit(result)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - research-network
+
+  app3:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: app_node_3
+    ports:
+      - "5003:5000"
+    environment:
+      - NODE_ID=3
+      - APP_ENV=production
+      - MONGO_URI=mongodb://mongo1:27017,mongo2:27018,mongo3:27019/research_db?replicaSet=rs0
+      - NEO4J_URI=bolt://neo4j3:7687
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - ../logs:/app/logs
+      - ../app:/app/app
+    depends_on:
+      - mongo1
+      - neo4j3
+      - redis
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s=socket.socket(); s.settimeout(1); result=s.connect_ex(('localhost', 5000)) if result==0 else 1; s.close(); exit(result)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      - research-network
+  # MongoDB Replica Set (3 nodes)
+  mongo1:
+    image: mongo:6
+    container_name: mongo_node_1
+    command: mongod --replSet rs0 --bind_ip_all --port 27017
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo1_data:/data/db
+      - mongo1_config:/data/configdb
+    networks:
+      - research-network
+
+  mongo2:
+    image: mongo:6
+    container_name: mongo_node_2
+    command: mongod --replSet rs0 --bind_ip_all --port 27018
+    ports:
+      - "27018:27018"
+    volumes:
+      - mongo2_data:/data/db
+      - mongo2_config:/data/configdb
+    networks:
+      - research-network
+
+  mongo3:
+    image: mongo:6
+    container_name: mongo_node_3
+    command: mongod --replSet rs0 --bind_ip_all --port 27019
+    ports:
+      - "27019:27019"
+    volumes:
+      - mongo3_data:/data/db
+      - mongo3_config:/data/configdb
+    networks:
+      - research-network
+
+  mongo-setup:
+    image: mongo:6
+    depends_on:
+      - mongo1
+      - mongo2
+      - mongo3
+    networks:
+      - research-network
+    restart: "no"
+    entrypoint: [
+      "bash",
+      "-c",
+      "sleep 10 && mongosh --host mongo1:27017 --eval 'rs.initiate({_id: \"rs0\", members: [{_id: 0, host: \"mongo1:27017\"}, {_id: 1, host: \"mongo2:27018\"}, {_id: 2, host: \"mongo3:27019\"}]})'"
+    ]
+
+  neo4j1:
+    image: neo4j:5
+    container_name: neo4j_node_1
+    environment:
+      - NEO4J_AUTH=neo4j/password123
+      - NEO4J_ACCEPT_LICENSE_AGREEMENT=yes
+      - NEO4J_server_clustering_enabled=true
+      - NEO4J_causal__clustering_initial__discovery__members=neo4j1:5000,neo4j2:5000,neo4j3:5000
+      - NEO4J_server_bolt_advertised__address=neo4j1:7687
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4j1_data:/data
+      - neo4j1_logs:/logs
+      - neo4j1_plugins:/plugins
+    networks:
+      - research-network
+
+  neo4j2:
+    image: neo4j:5
+    container_name: neo4j_node_2
+    environment:
+      - NEO4J_AUTH=neo4j/password123
+      - NEO4J_ACCEPT_LICENSE_AGREEMENT=yes
+      - NEO4J_server_clustering_enabled=true
+      - NEO4J_causal__clustering_initial__discovery__members=neo4j1:5000,neo4j2:5000,neo4j3:5000
+      - NEO4J_server_bolt_advertised__address=neo4j2:7687
+    ports:
+      - "7475:7474"
+      - "7688:7687"
+    volumes:
+      - neo4j2_data:/data
+      - neo4j2_logs:/logs
+      - neo4j2_plugins:/plugins
+    networks:
+      - research-network
+
+  neo4j3:
+    image: neo4j:5
+    container_name: neo4j_node_3
+    environment:
+      - NEO4J_AUTH=neo4j/password123
+      - NEO4J_ACCEPT_LICENSE_AGREEMENT=yes
+      - NEO4J_server_clustering_enabled=true
+      - NEO4J_causal__clustering_initial__discovery__members=neo4j1:5000,neo4j2:5000,neo4j3:5000
+      - NEO4J_server_bolt_advertised__address=neo4j3:7687
+    ports:
+      - "7476:7474"
+      - "7689:7687"
+    volumes:
+      - neo4j3_data:/data
+      - neo4j3_logs:/logs
+      - neo4j3_plugins:/plugins
+    networks:
+      - research-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis_primary
+    command: redis-server --appendonly yes --requirepass redispass123
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - research-network
+
+  redis-sentinel1:
+    image: redis:7-alpine
+    command: redis-sentinel /usr/local/etc/redis/sentinel.conf
+    volumes:
+      - ./redis/sentinel1.conf:/usr/local/etc/redis/sentinel.conf
+    depends_on:
+      - redis
+    networks:
+      - research-network
+
+  redis-sentinel2:
+    image: redis:7-alpine
+    command: redis-sentinel /usr/local/etc/redis/sentinel.conf
+    volumes:
+      - ./redis/sentinel2.conf:/usr/local/etc/redis/sentinel.conf
+    depends_on:
+      - redis
+    networks:
+      - research-network
+
+  redis-sentinel3:
+    image: redis:7-alpine
+    command: redis-sentinel /usr/local/etc/redis/sentinel.conf
+    volumes:
+      - ./redis/sentinel3.conf:/usr/local/etc/redis/sentinel.conf
+    depends_on:
+      - redis
+    networks:
+      - research-network
+
+  monitor:
+    image: dockersamples/visualizer
+    container_name: monitor
+    ports:
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - research-network
+
+networks:
+  research-network:
+    driver: bridge
+
+volumes:
+  mongo1_data:
+  mongo1_config:
+  mongo2_data:
+  mongo2_config:
+  mongo3_data:
+  mongo3_config:
+  neo4j1_data:
+  neo4j1_logs:
+  neo4j1_plugins:
+  neo4j2_data:
+  neo4j2_logs:
+  neo4j2_plugins:
+  neo4j3_data:
+  neo4j3_logs:
+  neo4j3_plugins:
+  redis_data:
